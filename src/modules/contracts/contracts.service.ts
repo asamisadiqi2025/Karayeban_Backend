@@ -409,7 +409,7 @@ export class ContractsService {
       limit: query.limit,
       include: {
         shop: { select: { id: true, shopNumber: true } },
-        tenant: { select: { id: true, fullName: true } },
+        tenant: { select: { id: true, fullName: true, contact: true } },
       },
     });
   }
@@ -460,7 +460,7 @@ export class ContractsService {
       where: { id },
       include: {
         shop: { select: { id: true, shopNumber: true } },
-        tenant: { select: { id: true, fullName: true } },
+        tenant: { select: { id: true, fullName: true, contact: true } },
         guarantor: { select: { id: true, name: true } },
         rentCharges: { orderBy: { periodStart: 'asc' } },
       },
