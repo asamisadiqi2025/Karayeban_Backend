@@ -53,6 +53,7 @@ import {
   createDebtPromise,
   parsePromisedDate,
 } from '../debt-promises/debt-promise.util';
+import { CreateOpeningContractDto } from './dto/create-opening-contract.dto';
 
 const NO_REQUEST_META: RequestMeta = { ip: null, userAgent: null };
 
@@ -520,6 +521,40 @@ export class ContractsService {
 
       return finalContract;
     });
+  }
+
+  async createOpening(
+    currentUser: { id: string },
+    dto: CreateOpeningContractDto,
+    meta: RequestMeta = NO_REQUEST_META,
+  ) {
+    const startDate = new Date(dto.startDate);
+    if (startDate >= new Date()) {
+      throw new BadRequestException(
+        'قرارداد افتتاحیه فقط برای قراردادهای از قبل مجاز است؛ برای قرارداد تازه از POST /contracts استفاده کنید',
+      );
+    }
+
+    return this.create(
+      currentUser,
+      {
+        shopId: dto.shopId,
+        tenantId: dto.tenantId,
+        guarantorId: dto.guarantorId,
+        startDate: dto.startDate,
+        endDate: dto.endDate,
+        rent: dto.rent,
+        currencyId: dto.currencyId,
+        notes: dto.notes,
+        securityDeposit: dto.securityDeposit,
+        securityDepositIsOpeningEntry: dto.securityDeposit ? true : undefined,
+        openingRentPaid: dto.openingRentPaid,
+        marketId: dto.marketId,
+        meterId: dto.meterId,
+        meterReadingOnStart: dto.meterReadingOnStart,
+      },
+      meta,
+    );
   }
 
   async findAll(currentUser: { id: string }, query: ContractQueryDto) {
@@ -1028,7 +1063,7 @@ export class ContractsService {
     const rent = dto.rent ? new Prisma.Decimal(dto.rent) : effectiveRent;
     const carriedDeposit =
       contract.securityDepositRemaining ?? new Prisma.Decimal(0);
-    // همان قاعدهٔ create(): اگر newStartDate هنوز نرسیده (تمدید زودهنگام، تا ۳۰ روز قبل
+    // همان قاعدهٔ create(): اگر newStartDate هنوز نرسیده (تمدید زودهنگام، تا ۳۰ روز
     // مجاز است)، قرارداد جدید draft می‌شود، نه active — تا وقتی کرونِ activateStartedContracts
     // خودش سر تاریخ آن را فعال کند.
     const isNewStarted = newStartDate <= new Date();
@@ -1769,7 +1804,7 @@ export class ContractsService {
           action: 'UPDATE',
           entityType: 'Contract',
           entityId: id,
-          marketId: contract.marketId,
+                   marketId: contract.marketId,
           userId: actor.id,
           oldData: { securityDepositRemaining: remaining },
           newData: {
@@ -1793,6 +1828,7 @@ export class ContractsService {
     });
   }
 
+  // ==========================================================================
   // هر شب: قراردادهایی که endDate‌شان گذشته و هیچ‌کس نه تمدید نه فسخ کرده، فقط برچسبِ
   // status را «expired» می‌کند — دقیقاً مثل flagOverdueCharges در RentService. عمداً به
   // دوکان یا مستأجرِ فعلی دست نمی‌زند (چون معلوم نیست مستأجر واقعاً رفته یا فقط کاغذبازیِ

@@ -171,9 +171,15 @@ export class RentService {
     contractId: string,
     paymentId: string,
     amount: Prisma.Decimal,
+    isOpeningEntry = false,
+    paymentDate = new Date(),
   ) {
     const openCharges = await tx.rentCharges.findMany({
-      where: { contractId, status: { in: OPEN_STATUSES } },
+      where: {
+        contractId,
+        status: { in: OPEN_STATUSES },
+        ...(isOpeningEntry ? { periodStart: { lte: paymentDate } } : {}),
+      },
       orderBy: { periodStart: 'asc' },
     });
 
@@ -426,6 +432,8 @@ export class RentService {
       params.contract.id,
       payment.id,
       params.amount,
+      params.isOpeningEntry,
+      params.paymentDate,
     );
 
     if (
