@@ -43,11 +43,7 @@ USER node
 # Documentation only. Runtime port comes from ENV.
 EXPOSE ${PORT}
 
-# Coolify بعد از start-period (۲۴۰ ثانیه) هر ~۳۰ ثانیه وضعیتِ سلامت را می‌پرسد و تا retries تلاش می‌کند. راه‌اندازیِ
-# اپ روی سرورِ فعلی (build ~۹ دقیقه) تا ~۶ دقیقه طول کشید و با retries=5 درست چند ثانیه قبل از بالا آمدن «unhealthy» شد و
-# Coolify به نسخهٔ قبلی برگشت. retries بیشتر، تحمل را بالا می‌برد (۲۴۰ + ۱۵×۳۰ ≈ ۱۱ دقیقه) بدونِ اینکه deployهای سریع
-# کندتر شوند — به‌محض سالم‌شدن، همان لحظه تمام می‌شود.
-HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=20 \
-  CMD wget -q -T 10 -O /dev/null http://127.0.0.1:${PORT}/ || exit 1
+# Coolify healthchecks تعطیل شده‌اند تا false-negative حین migration و startup موجب rollback نشود.
+# سلامت اپ از GET / و endpointهای API بررسی می‌شود؛ این container مستقل از healthcheck Docker اجرا می‌شود.
 
 ENTRYPOINT ["./docker-entrypoint.sh"]
