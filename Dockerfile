@@ -47,7 +47,7 @@ EXPOSE ${PORT}
 # اپ روی سرورِ فعلی (build ~۹ دقیقه) تا ~۶ دقیقه طول کشید و با retries=5 درست چند ثانیه قبل از بالا آمدن «unhealthy» شد و
 # Coolify به نسخهٔ قبلی برگشت. retries بیشتر، تحمل را بالا می‌برد (۲۴۰ + ۱۵×۳۰ ≈ ۱۱ دقیقه) بدونِ اینکه deployهای سریع
 # کندتر شوند — به‌محض سالم‌شدن، همان لحظه تمام می‌شود.
-HEALTHCHECK --interval=30s --timeout=5s --start-period=240s --retries=15 \
-  CMD wget -qO- http://127.0.0.1:${PORT}/ >/dev/null || exit 1
+HEALTHCHECK --interval=30s --timeout=10s --start-period=600s --retries=20 \
+  CMD wget -q -T 10 -O /dev/null http://127.0.0.1:${PORT}/ || exit 1
 
 ENTRYPOINT ["./docker-entrypoint.sh"]
