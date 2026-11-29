@@ -25,7 +25,7 @@ async function bootstrap() {
     // bufferLogs: تا app.useLogger واقعاً وصل شود، هر لاگِ بین این نقطه و آن نقطه
     // (مثلاً لاگ‌های خودِ Nest حین ساختن ماژول‌ها) بافر می‌شود و گم نمی‌رود.
     const app = await NestFactory.create<NestExpressApplication>(AppModule, {
-      bufferLogs: true,
+      bufferLogs: false,
     });
     app.useLogger(app.get(PinoLogger));
 
@@ -252,7 +252,7 @@ async function bootstrap() {
 
   } catch (error) {
 
-    logger.error(
+     console.error(
       '❌ Failed to start application',
       error instanceof Error
         ? error.stack

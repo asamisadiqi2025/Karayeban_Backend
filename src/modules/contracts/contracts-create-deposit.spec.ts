@@ -47,6 +47,7 @@ function setup() {
   const rentService: any = {
     generateChargesForContract: jest.fn(async () => undefined),
     recomputeRentDebt: jest.fn(async () => undefined),
+    recordPayment: jest.fn(async () => undefined),
   };
   const audit = { record: jest.fn(async () => undefined) };
   const service = new ContractsService(prisma, rentService, {} as any, audit as any);
@@ -135,5 +136,55 @@ describe('ContractsService.create — امانتِ قراردادِ قدیمی �
     const { service, written } = setup();
     await service.create(user, dto({ startDate: '2026-03-01', securityDeposit: undefined }));
     expect(written.contract.securityDeposit).toBe(0);
+  });
+
+  it('POST /contracts با فیلدهای opening باید در controller رد شود', async () => {
+    const controller = {
+      contractsService: { create: jest.fn(async () => ({ id: 'unexpected' })) },
+    } as any;
+
+    const liveCreate = require('./contracts.controller').ContractsController.prototype.create;
+    const err = (() => {
+      try {
+        liveCreate.call(controller, { id: 'u1' }, {
+          shopId: 's1',
+          tenantId: 't1',
+          startDate: '2026-03-28',
+          endDate: '2027-03-28',
+          rent: 5000,
+          currencyId: 'afn',
+          securityDeposit: 10000,
+          securityDepositIsOpeningEntry: true,
+          openingRentPaid: 15000,
+        });
+      } catch (e) {
+        return e;
+      }
+    })();
+
+    expect(err).toBeInstanceOf(BadRequestException);
+    expect(controller.contractsService.create).not.toHaveBeenCalled();
+  });
+
+  it('POST /contracts/opening قرارداد گذشته را قبول می‌کند و امانت را بدون حساب ثبت می‌کند', async () => {
+    const { service, tx, written } = setup();
+    await service.createOpening(
+      user,
+      {
+        shopId: 's1',
+        tenantId: 't1',
+        startDate: '2026-03-28',
+        endDate: '2027-03-28',
+        rent: 5000,
+        currencyId: 'afn',
+        securityDeposit: 10000,
+        openingRentPaid: 15000,
+      },
+    );
+
+    expect(written.contract.securityDeposit).toBe(10000);
+    expect(written.contract.securityDepositAccountId).toBeNull();
+    expect(tx.account.update).not.toHaveBeenCalled();
+    expect(tx.ledgerEntry.create).not.toHaveBeenCalled();
   });
 });

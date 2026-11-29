@@ -9,6 +9,7 @@ import {
   Query,
   Req,
   UseGuards,
+  BadRequestException,
 } from '@nestjs/common';
 import { ContractsService } from './contracts.service';
 import { IDEMPOTENCY_HEADER, parseIdempotencyKey } from '../../common/idempotency/idempotency';
@@ -31,6 +32,8 @@ import { RolesGuard } from '../../common/guards/roles.guard';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { Permission } from '../../common/decorators/permission.decorator';
 import { extractRequestMeta } from '../../common/audit-log/request-meta.util';
+import { CreateOpeningContractDto } from './dto/create-opening-contract.dto';
+import { LiveContractCreatePipe } from './pipes/live-contract-create.pipe';
 
 @Controller('contracts')
 @UseGuards(JwtAuthGuard, RolesGuard)
@@ -41,9 +44,27 @@ export class ContractsController {
   ) {}
 
   @Permission('contracts.create')
+  @Post('opening')
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  createOpening(@Req() req: any, @Body() dto: CreateOpeningContractDto) {
+    return this.contractsService.createOpening(req.user, dto, extractRequestMeta(req));
+  }
+
+  @Permission('contracts.create')
   @Post()
   @Roles('SUPER_ADMIN', 'ADMIN')
-  create(@Req() req: any, @Body() dto: CreateContractDto) {
+  create(
+    @Req() req: any,
+    @Body(LiveContractCreatePipe) dto: CreateContractDto,
+  ) {
+    if (
+      dto.securityDepositIsOpeningEntry !== undefined ||
+      dto.openingRentPaid !== undefined
+    ) {
+      throw new BadRequestException(
+        'فیلدهای افتتاحیه فقط در POST /contracts/opening مجاز هستند',
+      );
+    }
     return this.contractsService.create(req.user, dto, extractRequestMeta(req));
   }
 
@@ -77,7 +98,7 @@ export class ContractsController {
     return this.contractsService.update(req.user, id, dto, extractRequestMeta(req));
   }
 
-  @Permission('contracts.cancel')
+@Permission('contracts.cancel')
   @Post(':id/cancel')
   @Roles('SUPER_ADMIN', 'ADMIN')
   cancel(
