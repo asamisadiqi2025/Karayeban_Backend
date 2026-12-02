@@ -774,12 +774,23 @@ export class MiscellaneousIncomeService {
   // یک عدد جمع نمی‌کنیم). برای مادر، rootCategoryId همهٔ زیرشاخه‌ها را بدونِ JOIN می‌گیرد.
   async getIncomeSummary(currentUser: { id: string }, query: MiscellaneousIncomeSummaryQueryDto) {
     const actor = await this.getActor(currentUser);
-    const category = await this.findCategoryOrThrow(query.categoryId);
-    this.ensureAccess(actor, category.marketId, 'دسترسی به این دسته‌بندی مجاز نیست');
+
+    // بدونِ categoryId یعنی «همه دسته‌بندی‌ها»: کلِ مارکت (یا marketId داده‌شده) را جمع می‌زنیم.
+    const category = query.categoryId
+      ? await this.findCategoryOrThrow(query.categoryId)
+      : null;
+    if (category) {
+      this.ensureAccess(actor, category.marketId, 'دسترسی به این دسته‌بندی مجاز نیست');
+    }
+    const marketId = category
+      ? category.marketId
+      : this.resolveMarketId(actor, query.marketId);
 
     const where: Prisma.MiscellaneousIncomeWhereInput = {
-      marketId: category.marketId,
-      OR: [{ categoryId: category.id }, { rootCategoryId: category.id }],
+      marketId,
+      ...(category
+        ? { OR: [{ categoryId: category.id }, { rootCategoryId: category.id }] }
+        : {}),
       ...this.dateRangeWhere(query.fromDate, query.toDate),
     };
 
@@ -791,7 +802,7 @@ export class MiscellaneousIncomeService {
         _count: true,
       }),
       this.prisma.market.findUnique({
-        where: { id: category.marketId },
+        where: { id: marketId },
         select: { baseCurrency: { select: { id: true, code: true } } },
       }),
       this.prisma.miscellaneousIncome.count({ where: { ...where, baseCurrencyAmount: null } }),
@@ -801,9 +812,10 @@ export class MiscellaneousIncomeService {
     const totals = this.toCurrencyAmounts(byCurrency as GroupRow[], codes);
 
     return {
-      categoryId: category.id,
-      categoryName: category.name,
-      isParentCategory: category.parentId === null,
+      marketId,
+      categoryId: category?.id ?? null,
+      categoryName: category?.name ?? null,
+      isParentCategory: category ? category.parentId === null : null,
       fromDate: query.fromDate ?? null,
       toDate: query.toDate ?? null,
       baseCurrency: market?.baseCurrency ?? null,

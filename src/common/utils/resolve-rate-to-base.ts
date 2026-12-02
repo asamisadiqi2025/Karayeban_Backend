@@ -5,7 +5,8 @@ type Db = Pick<Prisma.TransactionClient, 'market' | 'exchangeRate' | 'currency'>
 
 // «۱ واحد این ارز = X واحد ارز پایهٔ مارکت» را برای یک تراکنش پولی تعیین می‌کند و معادل
 // ارز پایه را حساب می‌کند.
-//  - ارز تراکنش همان ارز پایه باشد: نرخ ۱ (نرخ دستی نباید فرستاده شود).
+//  - ارز تراکنش همان ارز پایه باشد: نرخ ۱ است و نرخِ دستیِ ارسالی نادیده گرفته می‌شود
+//    (فرستادنِ آن خطا نیست).
 //  - نرخ دستی (manualRate): فقط برای همین یک تراکنش استفاده می‌شود؛ هیچ‌چیز در جدول
 //    ExchangeRate (نرخ سیستم) نوشته یا عوض نمی‌شود.
 //  - وگرنه آخرین نرخ ثبت‌شدهٔ مارکت تا تاریخ تراکنش؛ اگر تاریخ قبل از اولین نرخ بود،
@@ -22,7 +23,10 @@ export async function resolveRateToBase(
   },
 ): Promise<{ exchangeRate: Prisma.Decimal; baseCurrencyAmount: Prisma.Decimal }> {
   const { marketId, currencyId, date, amount } = params;
-  const hasManual = params.manualRate !== undefined && params.manualRate !== null;
+  const hasManual =
+    params.manualRate !== undefined &&
+    params.manualRate !== null &&
+    params.manualRate !== '';
 
   const market = await db.market.findUnique({
     where: { id: marketId },
@@ -34,11 +38,8 @@ export async function resolveRateToBase(
 
   let rate: Prisma.Decimal;
   if (currencyId === market.baseCurrencyId) {
-    if (hasManual) {
-      throw new BadRequestException(
-        'ارز این تراکنش همان ارز پایهٔ مارکت است؛ نرخ تبدیل نباید ارسال شود',
-      );
-    }
+    // ارز پایه است: نرخ همیشه ۱. اگر کلاینت به‌اشتباه نرخ دستی هم بفرستد نادیده گرفته می‌شود
+    // تا ویرایشِ تراکنش‌های ارز پایه به‌خاطرِ نرخِ ۱ رد نشود.
     rate = new Prisma.Decimal(1);
   } else if (hasManual) {
     rate = new Prisma.Decimal(params.manualRate as number | string | Prisma.Decimal);
