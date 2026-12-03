@@ -417,7 +417,7 @@ export class ContractsService {
   // قراردادهای فعالی که در withinDays روزِ آینده منقضی می‌شوند — برای برنامه‌ریزیِ تمدید.
   // فقط status=active بررسی می‌شود، نه draft/suspended (چون هنوز شروع نشده یا موقتاً
   // متوقف است) و نه early_terminated/expired/cancelled (چون از قبل تمام شده‌اند) — این‌ها
-  // «قراردادهایی که همین الان دارند اجاره می‌کِشند و به‌زودی سررسیدشان می‌رسد» را می‌خواهد.
+  // «قراردادهایی که همین الان دارندکرایه  می‌کِشند و به‌زودی سررسیدشان می‌رسد» را می‌خواهد.
   async getExpiryForecast(
     currentUser: { id: string },
     query: ContractExpiryForecastQueryDto,
