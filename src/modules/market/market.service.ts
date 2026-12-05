@@ -6,6 +6,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../database/prisma/prisma.service';
+import { Prisma } from '@prisma/client';
+import { resolveRateToBase } from '../../common/utils/resolve-rate-to-base';
 import { CreateMarketDto } from './dto/create-market.dto';
 import { UpdateMarketProfileDto } from './dto/update-market-profile.dto';
 import { UpdateExchangeRateDto } from './dto/update-exchange-rate.dto';
@@ -292,5 +294,83 @@ export class MarketService {
       distinct: ['currencyId'],
       include: { currency: true },
     });
+  }
+
+  /**
+   * بازسازیِ کاملِ نرخ‌های پایه برای تمام ردیف‌های لاجرا که معادل ارز پایه ثبت نشده‌اند.
+   * این متد برای استفاده توسط ادمین در حالت‌های خاص (مثلاً پس از اضافه کردن نرخ‌های جدید) طراحی شده است.
+   */
+  async backfillBaseCurrency(currentUser: { id: string }, marketId: string) {
+    const actor = await this.getActor(currentUser);
+    const market = await this.prisma.market.findUnique({
+      where: { id: marketId },
+      select: { baseCurrencyId: true },
+    });
+    if (!market) throw new NotFoundException('Market not found');
+    if (!market.baseCurrencyId) {
+      throw new BadRequestException('ارز پایهٔ مارکت تنظیم نشده است');
+    }
+    this.ensureAccess(actor, marketId);
+
+    // دریافت تمام ردیف‌های لاجرا که معادل ارز پایه خالی هستند (فقط این بازار)
+    const ledgerEntries = await this.prisma.ledgerEntry.findMany({
+      where: {
+        marketId,
+        baseCurrencyAmount: null,
+      },
+      select: {
+        id: true,
+        currencyId: true,
+        amount: true,
+        entryDate: true,
+      },
+    });
+
+    // برای هر ردیف، نرخ مناسب را حل می‌کنیم
+    let updated = 0;
+    let skipped = 0;
+
+    for (const entry of ledgerEntries) {
+      try {
+        const { id, currencyId, amount, entryDate } = entry;
+
+        // ارز پایه است، نرخ 1 است
+        if (currencyId === market.baseCurrencyId) {
+          const baseCurrencyAmount = amount; // 1 واحد ارز = مقدار اصلی
+          await this.prisma.ledgerEntry.update({
+            where: { id },
+            data: {
+              exchangeRate: new Prisma.Decimal(1),
+              baseCurrencyAmount,
+            },
+          });
+          updated++;
+          continue;
+        }
+
+        // حل نرخ برای ارزهای دیگر
+        const resolved = await resolveRateToBase(this.prisma, {
+          marketId,
+          currencyId,
+          date: entryDate,
+          amount: new Prisma.Decimal(amount),
+        });
+
+        await this.prisma.ledgerEntry.update({
+          where: { id },
+          data: {
+            exchangeRate: resolved.exchangeRate,
+            baseCurrencyAmount: resolved.baseCurrencyAmount,
+          },
+        });
+        updated++;
+      } catch (e) {
+        // اگر نرخ برای این ارز در تاریخ تراکنش یافت نشود، ردیف را حذف نکنیم
+        // و فقط بشماریم؛ ادمین باید بعداً نرخ مربوطه را تنظیم کند
+        skipped++;
+      }
+    }
+
+    return { updated, skipped };
   }
 }

@@ -58,6 +58,12 @@ export class MarketController {
     return this.marketService.setExchangeRate(req.user, id, dto, extractRequestMeta(req));
   }
 
+  @Post(':id/backfill-base-currency')
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  async backfillBaseCurrency(@Req() req: any, @Param('id') id: string) {
+    return this.marketService.backfillBaseCurrency(req.user, id);
+  }
+
   @Get(':id/exchange-rates')
   async listExchangeRates(@Req() req: any, @Param('id') id: string) {
     return this.marketService.getExchangeRates(req.user, id);
