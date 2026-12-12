@@ -12,8 +12,8 @@ export class RolesGuard implements CanActivate {
     // PermissionsGuard (سراسری) قبلاً با فهرستِ دسترسیِ ذخیره‌شدهٔ کاربر این route را مجاز کرده.
     if (req.permissionGranted) return true;
     const user = req.user;
-    if (!user) throw new ForbiddenException('No user');
+    if (!user) throw new ForbiddenException('کاربر یافت نشد');
     if (roles.includes(user.role)) return true;
-    throw new ForbiddenException('Insufficient role');
+    throw new ForbiddenException('سطح دسترسی شما برای این عملیات کافی نیست.');
   }
 }
