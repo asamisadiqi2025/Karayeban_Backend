@@ -10,7 +10,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { UserQueryDto } from './dto/user-query.dto';
 import { SetUserPasswordDto } from './dto/set-user-password.dto';
-import { Prisma } from '@prisma/client';
+import { AuditAction, Prisma } from '@prisma/client';
 import { paginate, resolveSort, buildSearchWhere } from '../../common/utils/pagination';
 import * as bcrypt from 'bcrypt';
 import { UploadsService } from '../uploads/uploads.service';
@@ -66,6 +66,39 @@ export class UserService {
       );
     }
     throw e;
+  }
+
+  // غیرفعال‌کردن باید نشست‌های کاربر را فوراً قطع کند (JWT strategy هم isActive را چک می‌کند،
+  // این کار refresh tokenها را هم باطل می‌کند تا بعداً نشست تازه ساخته نشود).
+  private async revokeSessions(userId: string) {
+    await this.prisma.refreshToken.updateMany({
+      where: { userId, revoked: false },
+      data: { revoked: true },
+    });
+  }
+
+  // قفل‌شدنِ سیستم وقتی رخ می‌دهد که آخرین SUPER_ADMINِ فعال غیرفعال یا حذف شود.
+  private async assertAnotherActiveSuperAdmin(userId: string) {
+    const remaining = await this.prisma.user.count({
+      where: {
+        role: 'SUPER_ADMIN',
+        isActive: true,
+        OR: [{ isDeleted: false }, { isDeleted: null }],
+        NOT: { id: userId },
+      },
+    });
+    if (remaining === 0) {
+      throw new BadRequestException('حداقل یک مدیر کل فعال باید در سیستم باقی بماند');
+    }
+  }
+
+  private async assertCanDeactivate(actor: Actor, user: { id: string; role: string }) {
+    if (user.id === actor.id) {
+      throw new BadRequestException('نمی‌توانید حساب خودتان را غیرفعال کنید');
+    }
+    if (user.role === 'SUPER_ADMIN') {
+      await this.assertAnotherActiveSuperAdmin(user.id);
+    }
   }
 
   async create(currentUser: any, dto: CreateUserDto, meta: RequestMeta) {
@@ -131,7 +164,7 @@ export class UserService {
     }
 
     const user = await this.prisma.user.findUnique({ where: { id } });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user || user.isDeleted) throw new NotFoundException('User not found');
 
     if (actor.role === 'ADMIN') {
       if (!actor.marketId || user.marketId !== actor.marketId) {
@@ -156,6 +189,10 @@ export class UserService {
       await this.ensureCustomRoleInMarket(dto.customRoleId, dto.marketId ?? user.marketId);
     }
 
+    if (dto.isActive === false && user.isActive !== false) {
+      await this.assertCanDeactivate(actor, user);
+    }
+
     let updated;
     try {
       updated = await this.prisma.user.update({
@@ -167,17 +204,32 @@ export class UserService {
       this.handleUniqueConflict(e);
     }
 
+    // فقط در گذارِ واقعیِ فعال→غیرفعال نشست‌ها قطع می‌شوند؛ ذخیرهٔ دوبارهٔ کاربرِ
+    // ازقبل‌غیرفعال نباید خطای گارد بدهد یا کار بی‌مورد انجام دهد.
+    if (dto.isActive === false && user.isActive !== false) {
+      await this.revokeSessions(id);
+    }
+
     if (dto.profilePhoto !== undefined && dto.profilePhoto !== user.profilePhoto) {
       await this.uploadsService.deleteByUrl(user.profilePhoto);
     }
     const { passwordHash, ...safeUser } = updated as any;
     const { passwordHash: _oldHash, ...safeOldUser } = user as any;
 
-    // role/customRoleId/isSuperAdmin/marketId دقیقاً همان فیلدهایی‌اند که این متد
+    // وقتی وضعیت حساب عوض می‌شود action اختصاصی ACTIVATE/DEACTIVATE ثبت می‌شود تا
+    // audit trail بتواند «چه کسی چه کسی را فعال/غیرفعال کرد» را از بقیهٔ ویرایش‌ها جدا کند.
+    const action: AuditAction =
+      dto.isActive !== undefined && dto.isActive !== user.isActive
+        ? dto.isActive
+          ? 'ACTIVATE'
+          : 'DEACTIVATE'
+        : 'UPDATE';
+
+    // role/customRoleId/isSuperAdmin/marketId/isActive دقیقاً همان فیلدهایی‌اند که این متد
     // می‌تواند تغییر دهد — یعنی هر تغییرِ نقش یا دسترسی از همین‌جا رد می‌شود و در
     // audit ثبت می‌شود؛ بدون نیاز به یک مسیرِ جداگانه برای «تغییرِ نقش».
     await this.auditLog.record({
-      action: 'UPDATE',
+      action,
       entityType: 'User',
       entityId: id,
       marketId: updated.marketId ?? user.marketId,
@@ -221,9 +273,15 @@ export class UserService {
 
     const target = await this.prisma.user.findUnique({
       where: { id },
-      select: { id: true, fullName: true, role: true, marketId: true },
+      select: {
+        id: true,
+        fullName: true,
+        role: true,
+        marketId: true,
+        isDeleted: true,
+      },
     });
-    if (!target) throw new NotFoundException('User not found');
+    if (!target || target.isDeleted) throw new NotFoundException('User not found');
 
     if (target.id === actor.id) {
       throw new BadRequestException(
@@ -276,7 +334,7 @@ export class UserService {
       where: { id },
       include: { market: true, customRole: true },
     });
-    if (!user) throw new NotFoundException('User not found');
+    if (!user || user.isDeleted) throw new NotFoundException('User not found');
     if (actor.role !== 'SUPER_ADMIN' && user.marketId !== actor.marketId) {
       throw new ForbiddenException('دسترسی به این کاربر مجاز نیست');
     }
@@ -287,13 +345,18 @@ export class UserService {
   async findAll(query: UserQueryDto, currentUser: { id: string }) {
     const actor = await this.getActor(currentUser);
 
-    const where: any = {};
+    // isDeleted در دیتابیس nullable است و ردیف‌های قدیمی می‌توانند NULL باشند؛ در کل پروژه
+    // NULL به معنای «حذف‌نشده» است (jwt.strategy: isDeleted === true). شرط `not: true`
+    // در SQL ردیف‌های NULL را حذف می‌کند، پس صریحاً false و null را می‌پذیریم. چون
+    // buildSearchWhere هم کلید OR می‌سازد، جست‌وجو با AND ترکیب می‌شود نه Object.assign.
+    const where: any = { OR: [{ isDeleted: false }, { isDeleted: null }] };
     if (query.marketId) where.marketId = query.marketId;
     if (query.role) where.role = query.role;
+    if (query.isActive !== undefined) where.isActive = query.isActive;
     if (actor.role !== 'SUPER_ADMIN') where.marketId = actor.marketId;
 
     const searchWhere = buildSearchWhere(UserService.SEARCH_FIELDS, query.search);
-    if (searchWhere) Object.assign(where, searchWhere);
+    if (searchWhere) where.AND = [searchWhere];
 
     const orderBy = resolveSort(query.sortBy, query.sortOrder, UserService.SORT_FIELDS, {
       createdAt: 'desc',
@@ -314,5 +377,74 @@ export class UserService {
         return safeUser;
       }),
     };
+  }
+
+  // حذفِ کاربر به صورت soft delete انجام می‌شود (isDeleted=true) چون رکوردهای مالی/audit
+  // به کاربر ارجاع می‌دهند و حذفِ فیزیکی آن‌ها را می‌شکند. نام کاربری و ایمیل آزاد می‌شوند
+  // تا بتوان بعداً کاربری با همان مشخصات ساخت (هر دو unique هستند).
+  async remove(currentUser: any, id: string, meta: RequestMeta) {
+    if (!currentUser) throw new ForbiddenException('Not allowed');
+    const actor = await this.getActor(currentUser);
+    if (actor.role !== 'SUPER_ADMIN' && actor.role !== 'ADMIN') {
+      throw new ForbiddenException('Not allowed');
+    }
+
+    const user = await this.prisma.user.findUnique({ where: { id } });
+    if (!user || user.isDeleted) throw new NotFoundException('User not found');
+
+    if (user.id === actor.id) {
+      throw new BadRequestException('نمی‌توانید حساب خودتان را حذف کنید');
+    }
+
+    if (actor.role === 'ADMIN') {
+      if (!actor.marketId || user.marketId !== actor.marketId) {
+        throw new ForbiddenException('دسترسی به این کاربر مجاز نیست');
+      }
+      if (!UserService.ADMIN_ASSIGNABLE_ROLES.includes(user.role)) {
+        throw new ForbiddenException('ادمین فقط کاربرانِ حسابدار (ACCOUNTANT) و کارمند (STAFF) را حذف می‌کند');
+      }
+    }
+
+    if (user.role === 'SUPER_ADMIN') {
+      await this.assertAnotherActiveSuperAdmin(user.id);
+    }
+
+    // پسوند یکتا تا unique بودنِ username/email مانع ساختِ دوبارهٔ همان مشخصات نشود.
+    // طول‌ها به سقفِ ستون‌ها (100/255) محدود می‌شوند تا رکوردهای بلند خطا ندهند.
+    const suffix = `.deleted.${Date.now()}`;
+    const deletedUsername = `${user.username.slice(0, 100 - suffix.length)}${suffix}`;
+    const deletedEmail = `${user.email.slice(0, 255 - suffix.length)}${suffix}`;
+    const { passwordHash: _oldHash, ...safeOldUser } = user as any;
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({
+        where: { id },
+        data: {
+          isDeleted: true,
+          isActive: false,
+          username: deletedUsername,
+          email: deletedEmail,
+          tazkiraNumber: null,
+        },
+      });
+      await tx.refreshToken.updateMany({
+        where: { userId: id, revoked: false },
+        data: { revoked: true },
+      });
+      await this.auditLog.record({
+        tx,
+        action: 'DELETE',
+        entityType: 'User',
+        entityId: id,
+        marketId: user.marketId,
+        userId: actor.id,
+        oldData: safeOldUser,
+        newData: { isDeleted: true, isActive: false },
+        ip: meta.ip,
+        userAgent: meta.userAgent,
+      });
+    });
+
+    return { id, message: 'کاربر حذف شد' };
   }
 }

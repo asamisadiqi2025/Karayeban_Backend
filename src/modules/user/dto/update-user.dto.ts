@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsEmail,
   IsEnum,
   IsOptional,
@@ -71,6 +72,10 @@ export class UpdateUserDto {
   @IsOptional()
   @IsUUID()
   marketId?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  isActive?: boolean;
 
   @IsOptional()
   isSuperAdmin?: boolean;

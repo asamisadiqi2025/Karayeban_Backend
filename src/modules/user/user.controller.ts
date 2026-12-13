@@ -1,4 +1,4 @@
-import { Controller, Post, Body, UseGuards, Patch, Param, ParseUUIDPipe, Get, Query, Req } from '@nestjs/common';
+import { Controller, Post, Body, UseGuards, Patch, Param, ParseUUIDPipe, Get, Query, Req, Delete } from '@nestjs/common';
 import { SetUserPasswordDto } from './dto/set-user-password.dto';
 import { UserService } from './user.service';
 import { CreateUserDto } from './dto/create-user.dto';
@@ -24,6 +24,12 @@ export class UserController {
   @Roles('SUPER_ADMIN', 'ADMIN')
   async update(@Req() req: any, @Param('id') id: string, @Body() dto: UpdateUserDto) {
     return this.userService.update(req.user, id, dto, extractRequestMeta(req));
+  }
+
+  @Delete(':id')
+  @Roles('SUPER_ADMIN', 'ADMIN')
+  async remove(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    return this.userService.remove(req.user, id, extractRequestMeta(req));
   }
 
   // رمزِ جدیدِ یک کاربر؛ رمزِ فعلیِ هیچ‌کس دیده نمی‌شود. ن.ک. UserService.setPassword.

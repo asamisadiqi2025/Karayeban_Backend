@@ -54,8 +54,9 @@ export class CreateUserDto {
   @IsString()
   grandfatherName?: string;
 
+  @IsOptional()
   @IsString()
-  phone: string;
+  phone?: string;
 
   @IsOptional()
   @IsString()
