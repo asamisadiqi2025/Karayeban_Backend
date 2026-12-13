@@ -79,3 +79,4 @@ export class CreateContractDto {
   @IsPositive()
   openingRentPaid?: number;
 }
+//  just a comment for test
